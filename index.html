@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>출근 체크</title>
+<style>
+  :root { --ok:#1a8f5a; --warn:#c27c0e; --bad:#c0392b; --ink:#1d2430; --muted:#6b7480; --bg:#f4f6f8; }
+  * { box-sizing:border-box; }
+  body { margin:0; min-height:100vh; display:flex; align-items:center; justify-content:center;
+         background:var(--bg); color:var(--ink); font-family:-apple-system, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif; }
+  .card { width:min(92vw, 420px); background:#fff; border-radius:20px; padding:32px 24px;
+          box-shadow:0 6px 24px rgba(0,0,0,.08); text-align:center; }
+  .icon { width:84px; height:84px; margin:0 auto 16px; border-radius:50%; display:flex;
+          align-items:center; justify-content:center; font-size:44px; color:#fff; background:var(--muted); }
+  .ok .icon { background:var(--ok); } .warn .icon { background:var(--warn); } .bad .icon { background:var(--bad); }
+  h1 { font-size:24px; margin:0 0 8px; }
+  .time { font-size:44px; font-weight:700; letter-spacing:1px; margin:8px 0; }
+  p { color:var(--muted); line-height:1.6; margin:8px 0; }
+  form { text-align:left; margin-top:20px; }
+  label { display:block; font-size:14px; color:var(--muted); margin:14px 0 6px; }
+  input { width:100%; padding:14px; font-size:18px; border:1px solid #d5dae0; border-radius:12px; }
+  button { width:100%; margin-top:22px; padding:16px; font-size:18px; font-weight:600; border:0;
+           border-radius:12px; background:var(--ink); color:#fff; }
+  button:disabled { opacity:.5; }
+  .spin { width:40px; height:40px; margin:20px auto; border:4px solid #dde2e7; border-top-color:var(--ink);
+          border-radius:50%; animation:s 0.8s linear infinite; }
+  @keyframes s { to { transform:rotate(360deg); } }
+  .small { font-size:13px; }
+</style>
+</head>
+<body>
+<main class="card" id="app"><div class="spin"></div><p>확인 중입니다…</p></main>
+
+<script>
+/* ① 구글 Apps Script를 '웹 앱'으로 배포한 뒤 받은 주소를 아래에 붙여 넣으세요. */
+const API_URL = 'https://script.google.com/macros/s/AKfycbzpWL8Jhutxw8QuIIKZYhhjYzqIYMzL6R5gna-7CWvUEN-nNKBAD0B4ulN5zMDFrxCMrQ/exec';
+
+const TOKEN_KEY = 'nfc_att_token_v1';
+const app = document.getElementById('app');
+
+function esc(s) { return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+
+function getToken() { try { return localStorage.getItem(TOKEN_KEY); } catch (e) { return null; } }
+function setToken(t) { try { localStorage.setItem(TOKEN_KEY, t); } catch (e) {} }
+function clearToken() { try { localStorage.removeItem(TOKEN_KEY); } catch (e) {} }
+
+/* 태그가 붙여 준 uid / ctr / cmac 읽기 (구분자 형식이 달라도 읽도록 보조 패턴 포함) */
+function readTap() {
+  const q = new URLSearchParams(location.search);
+  let uid = q.get('uid'), ctr = q.get('ctr'), cmac = q.get('cmac');
+  if (!(uid && ctr && cmac)) {
+    const m = (location.search + location.hash).match(/([0-9A-Fa-f]{14})[^0-9A-Fa-f]+([0-9A-Fa-f]{6})[^0-9A-Fa-f]+([0-9A-Fa-f]{16})/);
+    if (m) { uid = m[1]; ctr = m[2]; cmac = m[3]; }
+  }
+  return (uid && ctr && cmac) ? { uid, ctr, cmac } : null;
+}
+
+async function api(body) {
+  const r = await fetch(API_URL, {
+    method: 'POST',
+    headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+    body: JSON.stringify(body)
+  });
+  return r.json();
+}
+
+function show(kind, icon, title, body) {
+  app.className = 'card ' + kind;
+  app.innerHTML = `<div class="icon">${icon}</div><h1>${esc(title)}</h1>${body || ''}`;
+}
+
+function showRegister(tap, note) {
+  app.className = 'card';
+  app.innerHTML = `
+    <h1>처음 한 번만 등록해 주세요</h1>
+    <p>이 휴대폰을 출근용 기기로 등록합니다. 관리자가 승인하면 다음부터는 태그에 대기만 하면 됩니다.</p>
+    ${note ? `<p class="small">${esc(note)}</p>` : ''}
+    <form id="f">
+      <label for="name">이름</label>
+      <input id="name" autocomplete="name" required>
+      <label for="p4">휴대폰 번호 뒤 4자리</label>
+      <input id="p4" inputmode="numeric" pattern="[0-9]{4}" maxlength="4" required>
+      <button id="b">등록 요청</button>
+    </form>`;
+  document.getElementById('f').addEventListener('submit', async ev => {
+    ev.preventDefault();
+    const b = document.getElementById('b'); b.disabled = true; b.textContent = '요청 중…';
+    try {
+      const res = await api({ action: 'register', ...tap, name: document.getElementById('name').value,
+                              phone4: document.getElementById('p4').value, ua: navigator.userAgent });
+      if (res.ok && res.token) {
+        setToken(res.token);
+        show('warn', '⏳', '등록 요청 완료', `<p>${esc(res.msg)}</p>`);
+      } else {
+        show('bad', '!', '등록하지 못했습니다', `<p>${esc(res.msg)}</p><p class="small">입구 태그에 다시 대면 처음부터 할 수 있습니다.</p>`);
+      }
+    } catch (e) {
+      show('bad', '!', '연결 오류', '<p>인터넷 연결을 확인하고 태그에 다시 대 주세요.</p>');
+    }
+  });
+}
+
+async function main() {
+  const tap = readTap();
+  // 주소창에서 태그 값 지우기 (새로고침·즐겨찾기로 재사용되지 않게)
+  if (tap) history.replaceState(null, '', location.pathname);
+
+  if (!tap) {
+    show('', '📱', '출근 체크', '<p>병원 입구의 출근 태그에 휴대폰을 대 주세요.</p>');
+    return;
+  }
+
+  const token = getToken();
+  if (!token) { showRegister(tap); return; }
+
+  try {
+    const res = await api({ action: 'checkin', token, ...tap });
+    if (res.ok && res.already) {
+      show('ok', '✓', `${res.name}님`, `<div class="time">${esc(res.time)}</div><p>${esc(res.msg)}</p>`);
+    } else if (res.ok) {
+      const kind = res.late > 0 ? 'warn' : 'ok';
+      show(kind, '✓', `${res.name}님, 좋은 아침입니다`, `<div class="time">${esc(res.time)}</div><p>${esc(res.msg)}</p>`);
+    } else if (res.needRegister) {
+      clearToken();
+      showRegister(tap, res.msg);
+    } else if (res.pending) {
+      show('warn', '⏳', '승인 대기 중', `<p>${esc(res.msg)}</p>`);
+    } else {
+      show('bad', '!', '기록하지 못했습니다', `<p>${esc(res.msg)}</p>`);
+    }
+  } catch (e) {
+    show('bad', '!', '연결 오류', '<p>인터넷 연결을 확인하고 태그에 다시 대 주세요.</p>');
+  }
+}
+
+main();
+</script>
+</body>
+</html>
