@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
-<title>출근 체크</title>
+<title>올바른정형외과 출퇴근 체크</title>
 <style>
   :root { --ok:#1a8f5a; --warn:#c27c0e; --bad:#c0392b; --ink:#1d2430; --muted:#6b7480; --bg:#f4f6f8; }
   * { box-sizing:border-box; }
@@ -28,6 +28,8 @@
           border-radius:50%; animation:s 0.8s linear infinite; }
   @keyframes s { to { transform:rotate(360deg); } }
   .small { font-size:13px; }
+  .out .icon { background:#2563eb; }
+.out .time { color:#2563eb; }
 </style>
 </head>
 <body>
@@ -108,7 +110,7 @@ async function main() {
   if (tap) history.replaceState(null, '', location.pathname);
 
   if (!tap) {
-    show('', '📱', '출근 체크', '<p>병원 입구의 출근 태그에 휴대폰을 대 주세요.</p>');
+    show('', '📱', '올바른정형외과 출퇴근 체크', '<p>병원 입구의 출근 태그에 휴대폰을 대 주세요.</p>');
     return;
   }
 
@@ -117,7 +119,17 @@ async function main() {
 
   try {
     const res = await api({ action: 'checkin', token, ...tap });
-    if (res.ok && res.already) {
+if (res.ok && res.checkout) {
+
+  const title = res.updated
+    ? '퇴근시각 갱신'
+    : '퇴근 완료';
+
+  show('out', '✓', title,
+    `<div class="time">${esc(res.time)}</div>
+     <p>${esc(res.name)}님, 오늘도 수고하셨습니다.</p>`);
+
+} else if (res.ok && res.already) {
       show('ok', '✓', `${res.name}님`, `<div class="time">${esc(res.time)}</div><p>${esc(res.msg)}</p>`);
     } else if (res.ok) {
       const kind = res.late > 0 ? 'warn' : 'ok';
